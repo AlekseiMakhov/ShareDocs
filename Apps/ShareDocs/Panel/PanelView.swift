@@ -10,7 +10,11 @@ struct PanelView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let meeting = model.state.meeting {
+            if model.isMisplaced {
+                MisplacedView()
+            } else if model.isSettingUp {
+                WelcomeView()
+            } else if let meeting = model.state.meeting {
                 MeetingView(meeting: meeting)
             } else if model.isAddingPerson {
                 AddPersonView()
@@ -44,7 +48,7 @@ struct PanelView: View {
                 TransferCard(transfer: transfer)
             }
         }
-        if !menuItem.isEnabled {
+        if !menuItem.isEnabled, !model.isDemo {
             HStack {
                 Text("Finder menu item")
                 Spacer()
@@ -161,16 +165,11 @@ private struct Notice: View {
 
 /// Without the permission the Macs do not see each other, and the system does not ask twice.
 private struct BlockedCard: View {
-    private static let settings = URL(
-        string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork")
-
     var body: some View {
         HStack {
             Text("Local network is off")
             Spacer()
-            Button("Settings…") {
-                if let url = Self.settings { NSWorkspace.shared.open(url) }
-            }
+            Button("Settings…", action: SystemSettings.openLocalNetwork)
         }
         .card()
     }

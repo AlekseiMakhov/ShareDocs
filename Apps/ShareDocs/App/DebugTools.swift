@@ -1,5 +1,5 @@
 #if DEBUG
-    import Foundation
+    import AppKit
     import ShareCore
     import ShareTransfer
 
@@ -13,12 +13,16 @@
     /// - `SD_SEND`: a file to send as soon as someone is online.
     /// - `SD_HIDDEN`: behaves as if the icon did not fit into the menu bar.
     /// - `SD_DEMO`: shows invented data instead of working; see `demo`.
+    /// - `SD_SHOT`: writes a picture of the panel with that data to a file and quits: the pictures of the README.
     @MainActor
     enum DebugTools {
         private static let environment = ProcessInfo.processInfo.environment
 
         static let profile = environment["SD_PROFILE"].map { " \($0)" } ?? ""
 
+        static let shot = environment["SD_SHOT"].map { URL(filePath: $0) }
+        static let isDemo = environment["SD_DEMO"] != nil
+        static let showsWelcome = environment["SD_DEMO"] == "welcome"
         static let hidesIcon = environment["SD_HIDDEN"] != nil
         static var isAutomatic: Bool { environment["SD_AUTO"] != nil }
 
@@ -56,6 +60,27 @@
             }
         }
 
+        /// Draws the panel without a window server's help, so nothing of the desktop gets into the picture.
+        static func shoot(_ model: AppModel, to file: URL) async throws {
+            let view = PanelHostingView(model: model) { _ in }
+            let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+            window.appearance = NSAppearance(named: .aqua)
+            window.contentView = view
+            window.setContentSize(view.fittingSize)
+            try await Task.sleep(for: .milliseconds(500))
+            view.layoutSubtreeIfNeeded()
+            let size = view.bounds.size
+            guard
+                let picture = NSBitmapImageRep(
+                    bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
+                    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+            else { return }
+            picture.size = size
+            view.cacheDisplay(in: view.bounds, to: picture)
+            try picture.representation(using: .png, properties: [:])?.write(to: file)
+        }
+
         static var demo: Snapshot? {
             guard let name = environment["SD_DEMO"] else { return nil }
             var state = Snapshot()
@@ -71,8 +96,9 @@
                     id: UUID(), direction: direction, person: person, items: items, size: 12_000_000, stage: stage)
             }
             let items = ["Report.pdf", "Beach.jpg", "Sources.zip"]
-            if name != "empty" { state.people = people }
+            if name != "empty", name != "welcome" { state.people = people }
             switch name {
+            case "welcome": state.isNetworkReady = true
             case "asking": state.transfers = [transfer(.asking, .incoming, "Anna", items)]
             case "moving": state.transfers = [transfer(.moving(done: 5_400_000), .incoming, "Anna", items)]
             case "waiting":

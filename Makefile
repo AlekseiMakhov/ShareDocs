@@ -17,7 +17,7 @@ XCODEBUILD := xcodebuild -project $(PROJECT) -scheme $(SCHEME) -derivedDataPath 
 SWIFT_SOURCES := Apps $(PACKAGE)/Package.swift $(PACKAGE)/Sources $(PACKAGE)/Tests
 
 .DEFAULT_GOAL := build
-.PHONY: project build test test-bonjour run install format lint check clean
+.PHONY: project build test test-bonjour run install dmg notarize release icon format lint check clean
 
 project:
 	xcodegen generate --use-cache --quiet
@@ -49,6 +49,19 @@ install: project
 	-$(LSREGISTER) -u "$(PRODUCTS)/Release/$(APP)"
 	$(LSREGISTER) -f "/Applications/$(APP)"
 	open "/Applications/$(APP)"
+
+# For other people: signed with Developer ID, packed into build/ShareDocs-<version>.dmg.
+dmg: project
+	Tools/dmg/make_dmg.sh $(BUILD_NUMBER)
+
+# Apple checks the image, and its ticket is attached. Once before: xcrun notarytool store-credentials (see README).
+notarize:
+	Tools/dmg/notarize.sh
+
+release: check dmg notarize
+
+icon:
+	python3 Tools/icon/make_icon.py
 
 format:
 	xcrun swift-format format --in-place --recursive $(SWIFT_SOURCES)

@@ -68,6 +68,15 @@ final class StatusItemController: NSObject {
     private func showMenu() {
         let menu = NSMenu()
         menu.addItem(withTitle: "Open Folder", action: #selector(openFolder), keyEquivalent: "").target = self
+        model.login.refresh()
+        let login = menu.addItem(withTitle: "Open at Login", action: #selector(changeLogin), keyEquivalent: "")
+        login.target = self
+        login.state =
+            switch model.login.state {
+            case .enabled: .on
+            case .needsApproval: .mixed
+            case .disabled: .off
+            }
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit \(model.name)", action: #selector(NSApplication.terminate), keyEquivalent: "q")
         popover.performClose(nil)
@@ -78,6 +87,15 @@ final class StatusItemController: NSObject {
     }
 
     @objc private func openFolder() { model.openFolder() }
+
+    @objc private func changeLogin() {
+        switch model.login.state {
+        case .enabled: model.login.set(false)
+        case .disabled: model.login.set(true)
+        // Only the person can allow it, and only there.
+        case .needsApproval: model.login.openSystemSettings()
+        }
+    }
 
     /// Redraws the icon at every change of the model.
     private func followModel() {
@@ -121,7 +139,7 @@ extension StatusItemController: NSWindowDelegate, NSDraggingDestination {
 }
 
 /// The panel's content, ready to work while another app is in front.
-private final class PanelHostingView: NSHostingView<AnyView> {
+final class PanelHostingView: NSHostingView<AnyView> {
     init(model: AppModel, resized: @escaping (CGSize) -> Void) {
         super.init(
             rootView: AnyView(

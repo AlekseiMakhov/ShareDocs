@@ -5,6 +5,10 @@ import ShareTransfer
 /// Tells about files that arrived. A click shows them in Finder.
 @MainActor
 final class Notifications: NSObject, UNUserNotificationCenterDelegate {
+    enum Permission {
+        case notAsked, allowed, denied
+    }
+
     private var center: UNUserNotificationCenter { .current() }
 
     override init() {
@@ -12,9 +16,19 @@ final class Notifications: NSObject, UNUserNotificationCenterDelegate {
         center.delegate = self
     }
 
-    /// Asks for the permission with the first accepted files, when it is clear what it is for. The system asks once.
-    func askOnce() {
-        Task { _ = try? await center.requestAuthorization(options: [.alert, .sound]) }
+    var permission: Permission {
+        get async {
+            switch await center.notificationSettings().authorizationStatus {
+            case .notDetermined: .notAsked
+            case .denied: .denied
+            default: .allowed
+            }
+        }
+    }
+
+    /// The system asks the person once; later calls change nothing.
+    func ask() async {
+        _ = try? await center.requestAuthorization(options: [.alert, .sound])
     }
 
     func received(_ item: HistoryItem) {

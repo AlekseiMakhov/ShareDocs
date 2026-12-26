@@ -113,6 +113,8 @@ public struct Snapshot: Sendable, Equatable {
     public var history: [HistoryItem] = []
     /// The user has not allowed the app into the local network.
     public var isBlocked = false
+    /// The local network is open to the app.
+    public var isNetworkReady = false
     /// To be typed on a Mac that does not see this one.
     public var address: Address?
 

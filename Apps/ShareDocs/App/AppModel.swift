@@ -10,7 +10,7 @@ import os
 final class AppModel {
     private static let log = Logger(subsystem: "inco.sharedocs", category: "app")
 
-    let name = AppModel.info("SDFolderName")
+    let name = AppModel.displayName
     let folder: URL
     private(set) var state = Snapshot()
     /// Files that wait for the person to choose whom to send them to.
@@ -20,18 +20,24 @@ final class AppModel {
     /// A transfer has just finished.
     private(set) var isDone = false
     var isAddingPerson = false
+    /// The first start: the person is told what the app needs before the system asks.
+    private(set) var isSettingUp = false
+    private(set) var isNetworkStarted = false
+    let isMisplaced = AppLocation.isTemporary
+    let login = LoginItem()
+    let notifications = Notifications()
 
     /// Something needs an answer now: the panel opens by itself.
     @ObservationIgnored var needsAttention: () -> Void = {}
     /// Everything was answered: a panel that opened by itself may close.
     @ObservationIgnored var isAnswered: () -> Void = {}
+    @ObservationIgnored private static let setUpKey = "isSetUp"
 
     @ObservationIgnored private var hub: Hub?
     /// Files sent from Finder before the people are known: Finder may start the app for them.
     @ObservationIgnored private var early: [(items: [URL], person: PeerID?)] = []
     @ObservationIgnored private var isReady = false
     @ObservationIgnored private let group = AppModel.info("SDGroup")
-    @ObservationIgnored private let notifications = Notifications()
     @ObservationIgnored private var doneTimer: Task<Void, Never>?
     @ObservationIgnored private var wakefulness: (any NSObjectProtocol)?
 
@@ -47,13 +53,45 @@ final class AppModel {
         #if DEBUG
             if let demo = DebugTools.demo {
                 state = demo
+                isSettingUp = DebugTools.showsWelcome
                 Task {
+                    if let file = DebugTools.shot {
+                        try await DebugTools.shoot(self, to: file)
+                        exit(0)
+                    }
                     try await Task.sleep(for: .milliseconds(500))
                     needsAttention()
                 }
                 return
             }
         #endif
+        isSettingUp = !UserDefaults.standard.bool(forKey: Self.setUpKey) && !isUnattended
+        if isMisplaced || isSettingUp {
+            Task {
+                // The icon needs a moment to find its place in the menu bar.
+                try await Task.sleep(for: .milliseconds(500))
+                needsAttention()
+            }
+        } else {
+            startNetwork()
+        }
+        guard !isMisplaced else { return }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.act { await $0.reconnect() } }
+        }
+        RequestSignal.observe(group: group) { [weak self] in self?.takeRequests() }
+        takeRequests()
+        #if DEBUG
+            DebugTools.run(self)
+        #endif
+    }
+
+    /// Opens the app to the network. The first time, the system asks for the permission here.
+    func startNetwork() {
+        guard !isNetworkStarted, !isMisplaced else { return }
+        isNetworkStarted = true
         do {
             let hub = try Hub(
                 identity: KeychainKey(service: Self.identifier + Self.profile).identity(), configuration: configuration)
@@ -71,16 +109,13 @@ final class AppModel {
         } catch {
             fail(error)
         }
-        NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.act { await $0.reconnect() } }
-        }
-        RequestSignal.observe(group: group) { [weak self] in self?.takeRequests() }
-        takeRequests()
-        #if DEBUG
-            DebugTools.run(self)
-        #endif
+    }
+
+    func finishSetUp(opensAtLogin: Bool) {
+        UserDefaults.standard.set(true, forKey: Self.setUpKey)
+        login.set(opensAtLogin)
+        isSettingUp = false
+        startNetwork()
     }
 
     private var configuration: Hub.Configuration {
@@ -99,7 +134,11 @@ final class AppModel {
     /// Offers files to a person, or asks whom they are for.
     func send(_ items: [URL], to person: PeerID? = nil) {
         guard !items.isEmpty else { return }
-        guard isReady else { return early.append((items, person)) }
+        guard isReady else {
+            early.append((items, person))
+            if isSettingUp || isMisplaced { needsAttention() }
+            return
+        }
         problem = nil
         let person = person ?? (state.people.count == 1 ? state.people.first?.id : nil)
         guard let person, state.people.contains(where: { $0.id == person }) else {
@@ -131,7 +170,7 @@ final class AppModel {
     func dropUnaddressed() { unaddressed = [] }
     func dismissProblem() { problem = nil }
     func answer(_ id: UUID, accept: Bool) {
-        if accept, !isUnattended { notifications.askOnce() }
+        if accept, !isUnattended { Task { await notifications.ask() } }
         act { await $0.answer(id, accept: accept) }
     }
     func cancel(_ id: UUID) { act { await $0.cancel(id) } }
@@ -183,7 +222,7 @@ final class AppModel {
         let asked = Set(old.questions)
         if new.questions.contains(where: { !asked.contains($0) }) || new.notices.count > old.notices.count {
             needsAttention()
-        } else if new.isCalm, !old.isCalm, problem == nil, unaddressed.isEmpty {
+        } else if new.isCalm, !old.isCalm, !isSettingUp, problem == nil, unaddressed.isEmpty {
             isAnswered()
         }
         stayAwake(new.isMoving)
@@ -239,6 +278,23 @@ final class AppModel {
             DebugTools.profile
         #else
             ""
+        #endif
+    }
+
+    /// The debug copy has a name of its own, except in pictures.
+    private static var displayName: String {
+        #if DEBUG
+            if DebugTools.isDemo { return "ShareDocs" }
+        #endif
+        return info("SDFolderName")
+    }
+
+    /// Invented data for pictures.
+    var isDemo: Bool {
+        #if DEBUG
+            DebugTools.isDemo
+        #else
+            false
         #endif
     }
 

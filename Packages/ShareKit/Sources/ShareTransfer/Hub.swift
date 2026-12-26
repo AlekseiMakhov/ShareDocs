@@ -53,6 +53,7 @@ public actor Hub {
     private(set) var nearby: [Nearby] = []
     private var dialing: Set<PeerID> = []
     private var isBlocked = false
+    private var isNetworkReady = false
     private(set) var port: UInt16 = 0
 
     var meeting: Snapshot.Meeting?
@@ -181,7 +182,9 @@ public actor Hub {
     private func handle(_ event: NodeEvent) {
         switch event {
         case .listening(let port): self.port = port
-        case .blocked(let isBlocked): self.isBlocked = isBlocked
+        case .blocked(let isBlocked):
+            self.isBlocked = isBlocked
+            isNetworkReady = !isBlocked
         case .nearby(let found):
             nearby = found
             for mac in found where people[mac.id] != nil && sessions[mac.id] == nil {
@@ -428,6 +431,7 @@ public actor Hub {
         snapshot.notices = notices
         snapshot.history = history
         snapshot.isBlocked = isBlocked
+        snapshot.isNetworkReady = isNetworkReady
         snapshot.address = port == 0 ? nil : Address.local(port: port)
         return snapshot
     }
