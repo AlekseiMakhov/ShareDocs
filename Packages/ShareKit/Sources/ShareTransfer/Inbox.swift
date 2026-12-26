@@ -26,6 +26,21 @@ struct Inbox: Sendable {
         }
     }
 
+    /// Gives a person's folder their new name and returns how the places in it change. Nil when there was no folder or
+    /// the new name is taken: then the old files stay where they are and new ones come to the new folder.
+    func renameFolder(of person: String, to name: String) -> ((URL) -> URL)? {
+        let old = folder.appending(path: RelativePath.folderName(for: person), directoryHint: .isDirectory)
+        let new = folder.appending(path: RelativePath.folderName(for: name), directoryHint: .isDirectory)
+        let (from, to) = (old.path(percentEncoded: false), new.path(percentEncoded: false))
+        // "anna" and "Anna" are one folder for the disk, so the new name is not taken by anyone else.
+        let flags = from.lowercased() == to.lowercased() ? 0 : UInt32(RENAME_EXCL)
+        guard from != to, renamex_np(String(from.dropLast()), String(to.dropLast()), flags) == 0 else { return nil }
+        return { place in
+            let path = place.path(percentEncoded: false)
+            return path.hasPrefix(from) ? URL(filePath: to + path.dropFirst(from.count)) : place
+        }
+    }
+
     func discard(_ offer: UUID) {
         try? FileManager.default.removeItem(at: staging(offer))
     }

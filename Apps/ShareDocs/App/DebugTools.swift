@@ -1,13 +1,15 @@
 #if DEBUG
     import AppKit
     import ShareCore
+    import ShareNet
     import ShareTransfer
 
     /// Drives debug copies of the app without a person, through environment variables. Not in release builds: there a
     /// code is confirmed only by a click.
     ///
     /// - `SD_PROFILE`: a name for a copy with its own key, people and folder.
-    /// - `SD_NAME`, `SD_PORT`: how the copy introduces itself and where it listens.
+    /// - `SD_NAME`, `SD_DEVICE`, `SD_PORT`: how the copy introduces itself and where it listens.
+    /// - `SD_RENAME`: the name to change to a second after someone is online.
     /// - `SD_MEET`: an address to meet at the start.
     /// - `SD_AUTO`: seconds after which codes are confirmed and files accepted.
     /// - `SD_SEND`: a file to send as soon as someone is online.
@@ -20,17 +22,16 @@
 
         static let profile = environment["SD_PROFILE"].map { " \($0)" } ?? ""
 
+        static let name = environment["SD_NAME"] ?? (isDemo ? "Clara" : nil)
         static let shot = environment["SD_SHOT"].map { URL(filePath: $0) }
         static let isDemo = environment["SD_DEMO"] != nil
         static let showsWelcome = environment["SD_DEMO"] == "welcome"
+        static let renames = environment["SD_DEMO"] == "name"
         static let hidesIcon = environment["SD_HIDDEN"] != nil
         static var isAutomatic: Bool { environment["SD_AUTO"] != nil }
 
         static func adjust(_ configuration: inout Hub.Configuration) {
-            if let name = environment["SD_NAME"] {
-                configuration.name = name
-                configuration.device = "\(name)'s Mac"
-            }
+            if let device = environment["SD_DEVICE"] { configuration.device = device }
             if let port = environment["SD_PORT"].flatMap(UInt16.init) { configuration.port = port }
         }
 
@@ -42,6 +43,7 @@
                 }
                 guard let delay = environment["SD_AUTO"].flatMap(Double.init) else { return }
                 var file = environment["SD_SEND"].map { URL(filePath: $0) }
+                var newName = environment["SD_RENAME"]
                 while true {
                     try await Task.sleep(for: .milliseconds(100))
                     if case .code = model.state.meeting?.stage {
@@ -51,6 +53,11 @@
                     for transfer in model.state.transfers where transfer.stage == .asking {
                         try await Task.sleep(for: .seconds(delay))
                         model.answer(transfer.id, accept: true)
+                    }
+                    if let name = newName, model.state.people.first?.presence == .online {
+                        newName = nil
+                        try await Task.sleep(for: .seconds(1))
+                        model.introduceForTest(as: name)
                     }
                     if let item = file, let person = model.state.people.first, person.presence == .online {
                         file = nil
@@ -111,7 +118,14 @@
                     Snapshot.Notice(
                         id: UUID(), direction: .outgoing, person: "Anna", items: ["Trip.mov"], reason: .declined)
                 ]
-            case "code": state.meeting = Snapshot.Meeting(device: "Anna's MacBook Air", stage: .code("482913"))
+            case "nearby":
+                state.nearby = ["Anna", "Boris"].map {
+                    Nearby(
+                        id: PeerID(publicKey: Data($0.utf8)), device: "\($0)'s MacBook Air", name: $0,
+                        endpoint: .hostPort(host: "127.0.0.1", port: 1))
+                }
+            case "code":
+                state.meeting = Snapshot.Meeting(name: "Anna", device: "Anna's MacBook Air", stage: .code("482913"))
             default: break
             }
             return state

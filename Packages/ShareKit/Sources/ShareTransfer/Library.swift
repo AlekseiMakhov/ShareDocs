@@ -5,7 +5,10 @@ import os
 /// Someone whose Mac knows this one.
 struct Person: Codable, Sendable {
     let id: PeerID
+    /// What they call themselves.
     var name: String
+    /// What they are called on this Mac, if this Mac's person chose so.
+    var alias: String?
     var device: String
     /// Where the Mac was last time, for networks without Bonjour.
     var address: Address?
@@ -33,10 +36,10 @@ struct Incoming: Codable, Sendable {
 public struct HistoryItem: Codable, Sendable, Equatable, Identifiable {
     public let id: UUID
     public let direction: Direction
-    public let person: String
+    public internal(set) var person: String
     public let items: [String]
     /// Received files on this Mac. Empty for sent ones.
-    public let places: [URL]
+    public internal(set) var places: [URL]
     public let date: Date
 }
 

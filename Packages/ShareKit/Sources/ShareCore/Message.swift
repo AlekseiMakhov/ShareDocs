@@ -32,6 +32,9 @@ public enum Message: Codable, Sendable, Equatable {
     /// Either side no longer wants the transfer.
     case cancel(offer: UUID)
     case ping
+    /// The person now goes by another name. Sent only to those whose `hello` had a name: version 0.1.0 does not know
+    /// this message and would end the connection.
+    case introduce(name: String)
 }
 
 public struct Hello: Codable, Sendable, Equatable {
@@ -48,15 +51,24 @@ public struct Hello: Codable, Sendable, Equatable {
     public var session: UUID
     /// The Mac's name.
     public var device: String
+    /// What the person calls themselves. Nil from version 0.1.0.
+    public var name: String?
     /// Where the sender listens, to be found again without Bonjour.
     public var port: UInt16?
 
-    public init(purpose: Purpose, session: UUID, device: String, port: UInt16?) {
+    public init(purpose: Purpose, session: UUID, device: String, name: String? = nil, port: UInt16?) {
         version = Self.currentProtocol
         self.purpose = purpose
         self.session = session
         self.device = device
+        self.name = name
         self.port = port
+    }
+
+    /// The person's name, fit to be shown.
+    public var personName: String? {
+        guard let name = name.map(Self.clean), !name.isEmpty else { return nil }
+        return name
     }
 
     /// The Mac's name, fit to be shown.

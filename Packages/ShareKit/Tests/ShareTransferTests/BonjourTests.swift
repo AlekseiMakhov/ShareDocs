@@ -10,13 +10,14 @@ struct BonjourTests {
     @Test func twoMacsSeeEachOther() async throws {
         let left = Node(identity: try Identity(), device: "ShareDocs test A")
         let other = try Identity()
-        let right = Node(identity: other, device: "ShareDocs test B")
+        let right = Node(identity: other, device: "ShareDocs test B", name: "Анна")
         left.start(port: 0)
         right.start(port: 0)
         defer {
             left.stop()
             right.stop()
         }
+        var isRenamed = false
         for await event in left.events {
             switch event {
             case .blocked(true):
@@ -25,6 +26,13 @@ struct BonjourTests {
             case .nearby(let macs):
                 guard let mac = macs.first(where: { $0.id == other.id }) else { continue }
                 #expect(mac.device == "ShareDocs test B")
+                guard isRenamed else {
+                    #expect(mac.name == "Анна")
+                    isRenamed = true
+                    right.rename("Annie")
+                    continue
+                }
+                guard mac.name == "Annie" else { continue }
                 let channel = try await Channel.open(to: mac.endpoint, as: try Identity(), expecting: other.id)
                 #expect(channel.peer == other.id)
                 channel.close()

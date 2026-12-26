@@ -30,9 +30,11 @@ If the other Mac is off, the request waits until it is back. If the connection b
 
 <p align="center"><img src="docs/images/first-start.png" width="708" alt="The welcome panel with four steps, and a six-digit code to compare"></p>
 
-1. Open ShareDocs on both Macs and follow the welcome panel. The local network permission is the one it cannot work without.
+1. Open ShareDocs on both Macs, say what others should call you, and follow the welcome panel. The local network permission is the one it cannot work without.
 2. Click *Add Person* and choose the other Mac from the list. If it is not there, type its address: each Mac shows its own.
 3. Compare the six digits on both screens and confirm. This is needed once per Mac.
+
+To change your name later, click it at the top of the panel: people who already know you will see the new one. To call someone otherwise on your Mac only, right-click them and choose *Rename…*. The folder with their files is renamed too.
 
 Guest Wi-Fi networks often keep devices apart from each other. ShareDocs cannot help there, not even with an address.
 

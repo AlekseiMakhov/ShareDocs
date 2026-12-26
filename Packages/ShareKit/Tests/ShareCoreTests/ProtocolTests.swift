@@ -19,6 +19,14 @@ struct ProtocolTests {
         }
     }
 
+    @Test func understandsAHelloOfTheFirstVersion() throws {
+        let text = #"{"hello":{"_0":{"version":1,"purpose":"share","session":"\#(UUID())","device":"Mac"}}}"#
+        guard case .hello(let hello) = try JSONDecoder().decode(Message.self, from: Data(text.utf8)) else {
+            return #expect(Bool(false))
+        }
+        #expect(hello.personName == nil && hello.deviceName == "Mac")
+    }
+
     @Test func refusesHeadersItCannotTrust() {
         #expect(throws: Frame.FormatError.tooLarge) { try Frame.header(Data([1, 255, 255, 255, 255])) }
         #expect(throws: Frame.FormatError.unknownKind) { try Frame.header(Data([9, 0, 0, 0, 1])) }

@@ -6,10 +6,23 @@ struct WelcomeView: View {
     @State private var menuItem = FinderMenuItem()
     @State private var notifications = Notifications.Permission.notAsked
     @State private var opensAtLogin = true
+    @State private var name = ""
 
     var body: some View {
         Text("Welcome to ShareDocs")
             .font(.headline)
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Your name")
+            TextField(NSFullUserName(), text: $name)
+                .textFieldStyle(.roundedBorder)
+            Text("Other people see it. You can change it later.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        .onAppear {
+            name = model.personName
+            model.needsKeyboard()
+        }
         VStack(alignment: .leading, spacing: 14) {
             Step(symbol: "network", title: "Local network", reason: "Finds other Macs and sends files") {
                 if model.state.isNetworkReady {
@@ -17,8 +30,12 @@ struct WelcomeView: View {
                 } else if model.state.isBlocked {
                     Button("Settings…", action: SystemSettings.openLocalNetwork)
                 } else {
-                    Button("Allow", action: model.startNetwork)
-                        .disabled(model.isNetworkStarted)
+                    Button("Allow") {
+                        // From here on the name is seen in the network.
+                        model.setName(name)
+                        model.startNetwork()
+                    }
+                    .disabled(model.isNetworkStarted)
                 }
             }
             Step(
@@ -56,8 +73,11 @@ struct WelcomeView: View {
         Divider()
         HStack {
             Spacer()
-            Button("Continue") { model.finishSetUp(opensAtLogin: opensAtLogin) }
-                .buttonStyle(.borderedProminent)
+            Button("Continue") {
+                model.setName(name)
+                model.finishSetUp(opensAtLogin: opensAtLogin)
+            }
+            .buttonStyle(.borderedProminent)
         }
     }
 }

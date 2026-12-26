@@ -7,11 +7,14 @@ import os
 public struct Nearby: Sendable, Hashable, Identifiable {
     public let id: PeerID
     public let device: String
+    /// What the person calls themselves. Nil from version 0.1.0.
+    public let name: String?
     public let endpoint: NWEndpoint
 
-    public init(id: PeerID, device: String, endpoint: NWEndpoint) {
+    public init(id: PeerID, device: String, name: String? = nil, endpoint: NWEndpoint) {
         self.id = id
         self.device = device
+        self.name = name
         self.endpoint = endpoint
     }
 }
@@ -36,6 +39,7 @@ public final class Node: Sendable {
         var listener: NWListener?
         var browser: NWBrowser?
         var isRunning = false
+        var name: String
     }
 
     public let events: AsyncStream<NodeEvent>
@@ -44,13 +48,14 @@ public final class Node: Sendable {
     private let device: String
     private let usesBonjour: Bool
     private let queue = DispatchQueue(label: "inco.sharedocs.node")
-    private let state = OSAllocatedUnfairLock(uncheckedState: State())
+    private let state: OSAllocatedUnfairLock<State>
     /// Unfinished handshakes: strangers may not open connections without end.
     private let handshakes = OSAllocatedUnfairLock(initialState: 0)
     private static let maxHandshakes = 16
 
-    public init(identity: Identity, device: String, usesBonjour: Bool = true) {
+    public init(identity: Identity, device: String, name: String = "", usesBonjour: Bool = true) {
         self.identity = identity
+        state = OSAllocatedUnfairLock(uncheckedState: State(name: name))
         self.device = device
         self.usesBonjour = usesBonjour
         (events, continuation) = AsyncStream.makeStream()
@@ -64,12 +69,30 @@ public final class Node: Sendable {
 
     public func stop() {
         let (listener, browser) = state.withLockUnchecked { state in
-            defer { state = State() }
+            defer { state = State(name: state.name) }
             return (state.listener, state.browser)
         }
         listener?.cancel()
         browser?.cancel()
         continuation.finish()
+    }
+
+    /// Announces another name of the person to the network.
+    public func rename(_ name: String) {
+        let listener = state.withLockUnchecked { state in
+            state.name = name
+            return state.listener
+        }
+        if usesBonjour { listener?.service = service(name) }
+    }
+
+    private func service(_ name: String) -> NWListener.Service {
+        // A value of a Bonjour record has room for 255 bytes with its key.
+        var short = Hello.clean(name)
+        while short.utf8.count > 200 { short.removeLast() }
+        var record = NWTXTRecord(["id": identity.id.hex, "v": "\(Hello.currentProtocol)"])
+        if !short.isEmpty { record["n"] = short }
+        return NWListener.Service(name: device, type: Self.serviceType, txtRecord: record)
     }
 
     // MARK: - Listening
@@ -84,9 +107,7 @@ public final class Node: Sendable {
             return again { $0.listen(port: 0) }
         }
         if usesBonjour {
-            listener.service = NWListener.Service(
-                name: device, type: Self.serviceType,
-                txtRecord: NWTXTRecord(["id": identity.id.hex, "v": "\(Hello.currentProtocol)"]))
+            listener.service = service(state.withLockUnchecked { $0.name })
         }
         listener.newConnectionHandler = { [weak self] in self?.receive($0) }
         listener.stateUpdateHandler = { [weak self, weak listener] newState in
@@ -165,7 +186,8 @@ public final class Node: Sendable {
         guard case .bonjour(let record) = result.metadata, let id = record["id"].flatMap(PeerID.init(hex:)),
             id != identity.id, case .service(let name, _, _, _) = result.endpoint
         else { return nil }
-        return Nearby(id: id, device: name, endpoint: result.endpoint)
+        let person = record["n"].map(Hello.clean).flatMap { $0.isEmpty ? nil : $0 }
+        return Nearby(id: id, device: Hello.clean(name), name: person, endpoint: result.endpoint)
     }
 
     /// Stores what was just made, unless the node was stopped meanwhile.

@@ -16,9 +16,12 @@ public struct Snapshot: Sendable, Equatable {
         public let id: PeerID
         public let name: String
         public let device: String
+        /// What they call themselves, when this Mac calls them otherwise.
+        public let ownName: String?
         public let presence: Presence
 
-        public init(id: PeerID, name: String, device: String, presence: Presence) {
+        public init(id: PeerID, name: String, device: String, ownName: String? = nil, presence: Presence) {
+            self.ownName = ownName
             self.id = id
             self.name = name
             self.device = device
@@ -95,10 +98,13 @@ public struct Snapshot: Sendable, Equatable {
             case unreachable, rejected, dishonest, outdated
         }
 
+        /// The person, or the Mac when the person's name is not known yet.
+        public let name: String
         public let device: String
         public let stage: Stage
 
-        public init(device: String, stage: Stage) {
+        public init(name: String, device: String, stage: Stage) {
+            self.name = name
             self.device = device
             self.stage = stage
         }

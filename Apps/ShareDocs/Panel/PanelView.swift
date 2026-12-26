@@ -16,6 +16,8 @@ struct PanelView: View {
                 WelcomeView()
             } else if let meeting = model.state.meeting {
                 MeetingView(meeting: meeting)
+            } else if let renaming = model.renaming {
+                NameView(renaming: renaming)
             } else if model.isAddingPerson {
                 AddPersonView()
             } else {
@@ -32,8 +34,21 @@ struct PanelView: View {
 
     @ViewBuilder private var main: some View {
         let state = model.state
-        Text(verbatim: model.name)
-            .font(.headline)
+        HStack {
+            Text(verbatim: model.name)
+                .font(.headline)
+            Spacer(minLength: 12)
+            Button {
+                model.renaming = .me
+            } label: {
+                Label(model.personName, systemImage: "pencil")
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .buttonStyle(.borderless)
+            .font(.subheadline)
+            .help("Others see you as \(model.personName). Click to change.")
+        }
         if let problem = model.problem {
             Notice(text: problem, dismiss: model.dismissProblem)
         }
@@ -241,10 +256,11 @@ private struct PeopleList: View {
                         model.send(model.unaddressed, to: person.id)
                     }
                 }
-                .help(person.device)
+                .help(person.ownName.map { "\($0), \(person.device)" } ?? person.device)
                 .contextMenu {
                     Button("Send Files…") { model.chooseFiles(for: person.id) }
                     Button("Show Files from \(person.name)") { model.openFolder(of: person.name) }
+                    Button("Rename…") { model.renaming = .person(person) }
                     Divider()
                     Button("Forget \(person.name)", role: .destructive) { model.forget(person.id) }
                 }
@@ -273,6 +289,8 @@ private struct PeopleList: View {
 
 private struct PersonRow: View {
     let name: String
+    /// A second line, where the name alone may not say enough.
+    var detail: String?
     let status: String
     let isOnline: Bool
     let action: () -> Void
@@ -285,9 +303,16 @@ private struct PersonRow: View {
                     .foregroundStyle(.white)
                     .frame(width: 26, height: 26)
                     .background(.blue, in: .circle)
-                Text(verbatim: name)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(verbatim: name)
+                    if let detail {
+                        Text(verbatim: detail)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .lineLimit(1)
+                .truncationMode(.middle)
                 Spacer(minLength: 8)
                 if isOnline {
                     Circle()
@@ -347,6 +372,79 @@ private struct RecentList: View {
     }
 }
 
+// MARK: - Names
+
+/// Changes what this person is called on other Macs, or what someone is called on this one.
+private struct NameView: View {
+    @Environment(AppModel.self) private var model
+    let renaming: AppModel.Renaming
+    @State private var name = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        Text(title)
+            .font(.headline)
+        VStack(alignment: .leading, spacing: 6) {
+            TextField(placeholder, text: $name)
+                .textFieldStyle(.roundedBorder)
+                .focused($isFocused)
+                .onSubmit(save)
+            Text(note)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .onAppear {
+            model.needsKeyboard()
+            name = current
+            isFocused = true
+        }
+        Divider()
+        HStack {
+            Button("Cancel") { model.renaming = nil }
+            Spacer()
+            Button("Save", action: save)
+                .buttonStyle(.borderedProminent)
+        }
+    }
+
+    private var current: String {
+        switch renaming {
+        case .me: model.personName
+        case .person(let person): person.name
+        }
+    }
+
+    private var title: String {
+        switch renaming {
+        case .me: "Your Name"
+        case .person(let person): "Rename \(person.name)"
+        }
+    }
+
+    private var placeholder: String {
+        switch renaming {
+        case .me: NSFullUserName()
+        case .person(let person): person.ownName ?? person.name
+        }
+    }
+
+    private var note: String {
+        switch renaming {
+        case .me: "Other people see it, also those who already know you."
+        case .person: "Only you see it. Leave it empty to use their own name."
+        }
+    }
+
+    private func save() {
+        switch renaming {
+        case .me: model.setName(name)
+        case .person(let person): model.rename(person.id, to: name)
+        }
+        model.renaming = nil
+    }
+}
+
 // MARK: - Meeting
 
 private struct AddPersonView: View {
@@ -367,7 +465,10 @@ private struct AddPersonView: View {
                     .padding(.vertical, 6)
             }
             ForEach(model.state.nearby) { mac in
-                PersonRow(name: mac.device, status: "Connect", isOnline: false) { model.meet(mac) }
+                PersonRow(
+                    name: mac.name ?? mac.device, detail: mac.name == nil ? nil : mac.device, status: "Connect",
+                    isOnline: false
+                ) { model.meet(mac) }
             }
         }
         VStack(alignment: .leading, spacing: 6) {
@@ -381,6 +482,7 @@ private struct AddPersonView: View {
                 Button("Connect", action: connect)
                     .disabled(Address(text) == nil)
             }
+            .onAppear(perform: model.needsKeyboard)
             if let address = model.state.address {
                 Text("This Mac: \(address.description)")
                     .font(.subheadline)
@@ -407,9 +509,16 @@ private struct MeetingView: View {
         Text(verbatim: model.name)
             .font(.headline)
         VStack(spacing: 10) {
-            Text(verbatim: meeting.device)
-                .font(.headline)
-                .multilineTextAlignment(.center)
+            VStack(spacing: 2) {
+                Text(verbatim: meeting.name)
+                    .font(.headline)
+                if meeting.name != meeting.device {
+                    Text(verbatim: meeting.device)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .multilineTextAlignment(.center)
             switch meeting.stage {
             case .connecting:
                 ProgressView()

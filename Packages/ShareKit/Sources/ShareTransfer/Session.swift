@@ -16,6 +16,7 @@ protocol SessionOwner: Sendable {
     func sourceChanged(_ offer: UUID, file: OfferedFile, in session: Session) async
     /// Bytes that went through since the last call.
     func moved(_ bytes: Int64, of offer: UUID, in session: Session) async
+    func introduced(_ name: String, in session: Session) async
     func ended(_ session: Session) async
 }
 
@@ -41,6 +42,8 @@ actor Session {
     nonisolated let isOutgoing: Bool
     /// The start of the other app this connection belongs to.
     nonisolated let remoteStart: UUID
+    /// Whether the other app understands a change of the name.
+    nonisolated let knowsNames: Bool
     private nonisolated let messages: AsyncStream<Message>
     private nonisolated let outbox: AsyncStream<Message>.Continuation
     private nonisolated let wanted: AsyncStream<Request>
@@ -69,7 +72,10 @@ actor Session {
     private var lastHeard = ContinuousClock.now
     private var isOver = false
 
-    init(link: any Link, peer: PeerID, isOutgoing: Bool, remoteStart: UUID, owner: any SessionOwner) {
+    init(
+        link: any Link, peer: PeerID, isOutgoing: Bool, remoteStart: UUID, knowsNames: Bool, owner: any SessionOwner
+    ) {
+        self.knowsNames = knowsNames
         self.link = link
         self.peer = peer
         self.isOutgoing = isOutgoing
@@ -206,6 +212,7 @@ actor Session {
     private func handle(_ message: Message) async throws {
         switch message {
         case .ping: break
+        case .introduce(let name): await owner.introduced(name, in: self)
         case .offer(let id, let files, let last):
             // A half of a list is worth nothing, so at most one list arrives at a time.
             arriving = arriving.filter { $0.key == id }

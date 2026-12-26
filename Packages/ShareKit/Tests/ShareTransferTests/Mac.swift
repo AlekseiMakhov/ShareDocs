@@ -11,6 +11,7 @@ import Testing
 final class Mac: @unchecked Sendable {
     // Used by one test, step after step.
     let name: String
+    let device: String
     let identity: Identity
     let root: URL
     private(set) var hub: Hub
@@ -19,13 +20,14 @@ final class Mac: @unchecked Sendable {
     var folder: URL { root.appending(path: "ShareDocs") }
     var id: PeerID { identity.id }
 
-    init(_ name: String) async throws {
+    init(_ name: String, device: String? = nil) async throws {
         self.name = name
+        self.device = device ?? "\(name)'s Mac"
         identity = try Identity()
         root = FileManager.default.temporaryDirectory.appending(path: "ShareTransfer-\(UUID().uuidString)")
             .resolvingSymlinksInPath()
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        hub = try Self.hub(name, identity, root, port: 0)
+        hub = try Self.hub(name, self.device, identity, root, port: 0)
         try await start()
     }
 
@@ -33,9 +35,11 @@ final class Mac: @unchecked Sendable {
         try? FileManager.default.removeItem(at: root)
     }
 
-    private static func hub(_ name: String, _ identity: Identity, _ root: URL, port: UInt16) throws -> Hub {
+    private static func hub(
+        _ name: String, _ device: String, _ identity: Identity, _ root: URL, port: UInt16
+    ) throws -> Hub {
         var configuration = Hub.Configuration(
-            name: name, device: "\(name)'s Mac", folder: root.appending(path: "ShareDocs"),
+            name: name, device: device, folder: root.appending(path: "ShareDocs"),
             support: root.appending(path: "Support"))
         configuration.usesBonjour = false
         configuration.port = port
@@ -54,7 +58,7 @@ final class Mac: @unchecked Sendable {
 
     /// The app starts again with the same key, folders and port.
     func restart() async throws {
-        hub = try Self.hub(name, identity, root, port: port)
+        hub = try Self.hub(name, device, identity, root, port: port)
         try await start()
     }
 

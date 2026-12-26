@@ -8,6 +8,11 @@ import os
 /// What the interface shows and what a person can do in it. The work itself is done by the `Hub`.
 @MainActor @Observable
 final class AppModel {
+    enum Renaming: Equatable {
+        case me
+        case person(Snapshot.Person)
+    }
+
     private static let log = Logger(subsystem: "inco.sharedocs", category: "app")
 
     let name = AppModel.displayName
@@ -20,6 +25,10 @@ final class AppModel {
     /// A transfer has just finished.
     private(set) var isDone = false
     var isAddingPerson = false
+    /// Whose name is being changed.
+    var renaming: Renaming?
+    /// What this person is called on other Macs.
+    private(set) var personName = AppModel.storedName
     /// The first start: the person is told what the app needs before the system asks.
     private(set) var isSettingUp = false
     private(set) var isNetworkStarted = false
@@ -29,9 +38,12 @@ final class AppModel {
 
     /// Something needs an answer now: the panel opens by itself.
     @ObservationIgnored var needsAttention: () -> Void = {}
+    /// There is something to type: the panel needs the keyboard, which it does not take when it opens by itself.
+    @ObservationIgnored var needsKeyboard: () -> Void = {}
     /// Everything was answered: a panel that opened by itself may close.
     @ObservationIgnored var isAnswered: () -> Void = {}
     @ObservationIgnored private static let setUpKey = "isSetUp"
+    @ObservationIgnored private static let nameKey = "personName"
 
     @ObservationIgnored private var hub: Hub?
     /// Files sent from Finder before the people are known: Finder may start the app for them.
@@ -54,6 +66,8 @@ final class AppModel {
             if let demo = DebugTools.demo {
                 state = demo
                 isSettingUp = DebugTools.showsWelcome
+                isAddingPerson = !demo.nearby.isEmpty
+                renaming = DebugTools.renames ? .me : nil
                 Task {
                     if let file = DebugTools.shot {
                         try await DebugTools.shoot(self, to: file)
@@ -122,7 +136,7 @@ final class AppModel {
         let support = URL.applicationSupportDirectory.appending(path: Self.identifier + Self.profile)
         let device = Host.current().localizedName ?? ProcessInfo.processInfo.hostName
         var configuration = Hub.Configuration(
-            name: NSFullUserName(), device: device, folder: folder, support: support)
+            name: personName, device: device, folder: folder, support: support)
         #if DEBUG
             DebugTools.adjust(&configuration)
         #endif
@@ -181,6 +195,33 @@ final class AppModel {
     func confirmCode(_ matches: Bool) { act { await $0.confirmCode(matches) } }
     func endMeeting() { act { await $0.endMeeting() } }
     func forget(_ id: PeerID) { act { await $0.forget(id) } }
+
+    /// Changes the name others see. An empty one brings back the name of the user account.
+    func setName(_ name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        UserDefaults.standard.set(name.isEmpty ? nil : name, forKey: Self.nameKey)
+        personName = Self.storedName
+        let new = personName
+        act { await $0.introduce(as: new) }
+    }
+
+    func rename(_ id: PeerID, to name: String) { act { await $0.rename(id, to: name) } }
+
+    #if DEBUG
+        /// Changes the name for this start only, without touching the settings.
+        func introduceForTest(as name: String) {
+            personName = name
+            act { await $0.introduce(as: name) }
+        }
+    #endif
+
+    private static var storedName: String {
+        #if DEBUG
+            if let name = DebugTools.name { return name }
+        #endif
+        let name = UserDefaults.standard.string(forKey: nameKey) ?? NSFullUserName()
+        return name.isEmpty ? NSUserName() : name
+    }
 
     /// The files received from a person, or the whole folder when there are none yet.
     func openFolder(of person: String? = nil) {

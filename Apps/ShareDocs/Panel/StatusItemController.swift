@@ -23,6 +23,7 @@ final class StatusItemController: NSObject {
         item.button?.window?.registerForDraggedTypes([.fileURL])
         item.button?.window?.delegate = self
         model.needsAttention = { [weak self] in self?.showPanel(isAsked: false) }
+        model.needsKeyboard = { [weak self] in self?.takeKeyboard() }
         model.isAnswered = { [weak self] in self?.closePanelOpenedByItself() }
         followModel()
     }
@@ -38,6 +39,11 @@ final class StatusItemController: NSObject {
         if isAsked { NSApp.activate() }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         if isAsked { popover.contentViewController?.view.window?.makeKey() }
+    }
+
+    private func takeKeyboard() {
+        NSApp.activate()
+        if popover.isShown { popover.contentViewController?.view.window?.makeKey() } else { window.takeKeyboard() }
     }
 
     private func closePanelOpenedByItself() {
@@ -201,6 +207,10 @@ private final class PanelWindow {
     }
 
     func close() { panel.orderOut(nil) }
+
+    func takeKeyboard() {
+        if panel.isVisible { panel.makeKey() }
+    }
 
     private func place(_ size: CGSize) {
         guard let screen = NSScreen.main?.visibleFrame else { return }

@@ -30,7 +30,7 @@ public actor Hub {
     private static let maxHistory = 20
 
     let identity: Identity
-    let configuration: Configuration
+    private(set) var configuration: Configuration
     private let node: Node
     private let library: Library
     private let inbox: Inbox
@@ -38,6 +38,8 @@ public actor Hub {
     private let start = UUID()
 
     var people: [PeerID: Person] = [:]
+    /// What the people are called on this Mac: no two alike.
+    private var names: [PeerID: String] = [:]
     private var outgoing: [UUID: Outgoing] = [:]
     private var incoming: [UUID: Incoming] = [:]
     private var endings: [UUID: Ending] = [:]
@@ -70,7 +72,9 @@ public actor Hub {
     public init(identity: Identity, configuration: Configuration) throws {
         self.identity = identity
         self.configuration = configuration
-        node = Node(identity: identity, device: configuration.device, usesBonjour: configuration.usesBonjour)
+        node = Node(
+            identity: identity, device: configuration.device, name: configuration.name,
+            usesBonjour: configuration.usesBonjour)
         library = try Library(directory: configuration.support)
         inbox = Inbox(folder: configuration.folder)
         (snapshots, publish) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
@@ -78,6 +82,7 @@ public actor Hub {
 
     public func run() throws {
         for person in library.load([Person].self, from: "people") ?? [] { people[person.id] = person }
+        updateNames()
         for item in library.loadAll(Outgoing.self, in: "outgoing") where people[item.person] != nil {
             outgoing[item.offer.id] = item
         }
@@ -164,10 +169,32 @@ public actor Hub {
     public func forget(_ id: PeerID) {
         guard people.removeValue(forKey: id) != nil else { return }
         savePeople()
+        updateNames()
         for item in outgoing.values where item.person == id { finishOutgoing(item.offer.id) }
         for item in incoming.values where item.person == id { finishIncoming(item.offer.id, .declined) }
         presence[id] = nil
         sessions.removeValue(forKey: id)?.finish(with: .stranger)
+        changed()
+    }
+
+    /// Changes how this person is called on other Macs. Those who are not online learn it at the next connection.
+    public func introduce(as name: String) {
+        let name = Hello.clean(name)
+        guard !name.isEmpty, name != configuration.name else { return }
+        configuration.name = name
+        node.rename(name)
+        for session in sessions.values where session.knowsNames { session.post(.introduce(name: name)) }
+        updateNames()
+        changed()
+    }
+
+    /// Calls someone otherwise on this Mac only. An empty name brings their own back.
+    public func rename(_ id: PeerID, to alias: String) {
+        let alias = Hello.clean(alias)
+        guard let person = people[id] else { return }
+        people[id]?.alias = alias.isEmpty || alias == ownName(of: person) ? nil : alias
+        savePeople()
+        updateNames()
         changed()
     }
 
@@ -239,7 +266,9 @@ public actor Hub {
     }
 
     func hello(_ purpose: Hello.Purpose) -> Hello {
-        Hello(purpose: purpose, session: start, device: configuration.device, port: port == 0 ? nil : port)
+        Hello(
+            purpose: purpose, session: start, device: configuration.device, name: configuration.name,
+            port: port == 0 ? nil : port)
     }
 
     /// The first message of the other side. Who connects and says nothing is not waited for.
@@ -267,12 +296,15 @@ public actor Hub {
             old.close()
         }
         person.device = hello.deviceName
+        if let name = hello.personName { person.name = name }
         if let host = channel.remoteHost, let port = hello.port { person.address = Address(host: host, port: port) }
         people[id] = person
         savePeople()
+        updateNames()
 
         let session = Session(
-            link: channel, peer: id, isOutgoing: channel.isOutgoing, remoteStart: hello.session, owner: self)
+            link: channel, peer: id, isOutgoing: channel.isOutgoing, remoteStart: hello.session,
+            knowsNames: hello.name != nil, owner: self)
         sessions[id] = session
         presence[id] = .online
         Task { await session.run() }
@@ -317,11 +349,11 @@ public actor Hub {
                 session.post(.answer(offer: id, isAccepted: true, have: have))
                 changed()
                 try await session.fetch(missing, of: id, into: inbox)
-                guard !Task.isCancelled, incoming[id] != nil, let person = people[item.person] else { return }
-                let places = try inbox.finish(item.offer, from: person.name)
+                guard !Task.isCancelled, incoming[id] != nil, let person = names[item.person] else { return }
+                let places = try inbox.finish(item.offer, from: person)
                 finishIncoming(id, .received)
                 session.post(.received(offer: id))
-                log(id, .incoming, person.name, item.offer.items, places)
+                log(id, .incoming, person, item.offer.items, places)
             } catch Session.Failure.ended {
                 // The connection broke. Goes on when the sender repeats the offer.
             } catch Session.Failure.gone {
@@ -363,7 +395,7 @@ public actor Hub {
     private func note(
         _ id: UUID, _ direction: Direction, _ person: PeerID, _ offer: Offer, _ reason: Snapshot.Notice.Reason
     ) {
-        guard let name = people[person]?.name else { return }
+        guard let name = names[person] else { return }
         notices.append(
             Snapshot.Notice(id: id, direction: direction, person: name, items: offer.items, reason: reason))
     }
@@ -397,6 +429,38 @@ public actor Hub {
         library.save(history, to: "history")
     }
 
+    /// One person's two Macs have one name; the Mac's name tells them apart.
+    private func ownName(of person: Person) -> String {
+        person.name == configuration.name || person.name.isEmpty ? person.device : person.name
+    }
+
+    /// Finds out what everyone is called now. A folder with someone's files follows their name.
+    func updateNames() {
+        var taken: Set<String> = []
+        var new: [PeerID: String] = [:]
+        for person in people.values.sorted(by: { $0.added < $1.added }) {
+            let name = person.alias ?? ownName(of: person)
+            var unique = name
+            var attempt = 1
+            while !taken.insert(unique.lowercased()).inserted {
+                attempt += 1
+                unique = "\(name) \(attempt)"
+            }
+            new[person.id] = unique
+        }
+        let old = names
+        names = new
+        for (id, name) in new {
+            guard let before = old[id], before != name else { continue }
+            let move = inbox.renameFolder(of: before, to: name)
+            for index in history.indices where history[index].person == before {
+                history[index].person = name
+                if let move { history[index].places = history[index].places.map(move) }
+            }
+            library.save(history, to: "history")
+        }
+    }
+
     func savePeople() {
         library.save(people.values.sorted { $0.added < $1.added }, to: "people")
     }
@@ -417,7 +481,9 @@ public actor Hub {
     public var snapshot: Snapshot {
         var snapshot = Snapshot()
         snapshot.people = people.values.sorted { $0.added < $1.added }.map {
-            Snapshot.Person(id: $0.id, name: $0.name, device: $0.device, presence: presence[$0.id] ?? .offline)
+            Snapshot.Person(
+                id: $0.id, name: names[$0.id] ?? $0.name, device: $0.device,
+                ownName: $0.alias == nil ? nil : ownName(of: $0), presence: presence[$0.id] ?? .offline)
         }
         snapshot.nearby = nearby.filter { people[$0.id] == nil }
         snapshot.meeting = meeting
@@ -448,7 +514,7 @@ public actor Hub {
                 direction == .outgoing && !isOnline ? .waitingForPerson : unanswered
             }
         return Snapshot.Transfer(
-            id: offer.id, direction: direction, person: people[person]?.name ?? "", items: offer.items,
+            id: offer.id, direction: direction, person: names[person] ?? "", items: offer.items,
             size: offer.size, stage: stage)
     }
 }
@@ -502,9 +568,9 @@ extension Hub: SessionOwner {
     }
 
     func delivered(_ offer: UUID, in session: Session) {
-        guard let item = outgoing[offer], item.person == session.peer, let person = people[item.person] else { return }
+        guard let item = outgoing[offer], item.person == session.peer, let person = names[item.person] else { return }
         finishOutgoing(offer)
-        log(offer, .outgoing, person.name, item.offer.items, [])
+        log(offer, .outgoing, person, item.offer.items, [])
         changed()
     }
 
@@ -542,6 +608,15 @@ extension Hub: SessionOwner {
     func moved(_ bytes: Int64, of offer: UUID, in session: Session) {
         guard sessions[session.peer] === session else { return }
         done[offer, default: 0] += bytes
+        changed()
+    }
+
+    func introduced(_ name: String, in session: Session) {
+        let name = Hello.clean(name)
+        guard sessions[session.peer] === session, !name.isEmpty else { return }
+        people[session.peer]?.name = name
+        savePeople()
+        updateNames()
         changed()
     }
 

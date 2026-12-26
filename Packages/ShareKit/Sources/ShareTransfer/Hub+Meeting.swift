@@ -6,23 +6,25 @@ import ShareNet
 /// Getting to know another Mac: one meeting at a time.
 extension Hub {
     public func meet(_ mac: Nearby) {
-        ask(mac.endpoint, expecting: mac.id, device: mac.device)
+        ask(mac.endpoint, expecting: mac.id, Partner(name: mac.name ?? mac.device, device: mac.device))
     }
 
     /// For a Mac that is not seen in the network, by its address.
     public func meet(at address: Address) {
-        ask(address.endpoint, expecting: nil, device: address.description)
+        ask(
+            address.endpoint, expecting: nil, Partner(name: address.description, device: address.description))
     }
 
     /// Someone whose app has forgotten this Mac.
     public func meetAgain(_ id: PeerID) {
         guard let person = people[id] else { return }
+        let partner = Partner(name: person.alias ?? person.name, device: person.device)
         if let mac = nearby.first(where: { $0.id == id }) {
             meet(mac)
         } else if let address = person.address {
-            ask(address.endpoint, expecting: id, device: person.device)
+            ask(address.endpoint, expecting: id, partner)
         } else {
-            meeting = Snapshot.Meeting(device: person.device, stage: .failed(.unreachable))
+            meeting = Snapshot.Meeting(name: partner.name, device: partner.device, stage: .failed(.unreachable))
             changed()
         }
     }
@@ -32,7 +34,7 @@ extension Hub {
         guard let answer = codeAnswer else { return }
         codeAnswer = nil
         if matches, let current = meeting, case .code(let code) = current.stage {
-            meeting = Snapshot.Meeting(device: current.device, stage: .waiting(code))
+            meeting = Snapshot.Meeting(name: current.name, device: current.device, stage: .waiting(code))
         }
         answer.resume(returning: matches)
         changed()
@@ -47,9 +49,9 @@ extension Hub {
         changed()
     }
 
-    private func ask(_ endpoint: NWEndpoint, expecting: PeerID?, device: String) {
+    private func ask(_ endpoint: NWEndpoint, expecting: PeerID?, _ partner: Partner) {
         guard meetingTask == nil else { return }
-        meeting = Snapshot.Meeting(device: device, stage: .connecting)
+        meeting = Snapshot.Meeting(name: partner.name, device: partner.device, stage: .connecting)
         changed()
         meetingTask = Task {
             let channel: Channel
@@ -61,7 +63,7 @@ extension Hub {
                 hello = answer
             } catch {
                 Self.log.info("the other Mac was not reached: \(error, privacy: .public)")
-                return endMeeting(with: .unreachable, device: device)
+                return endMeeting(with: .unreachable, partner)
             }
             await talk(over: channel, hello, asks: true)
         }
@@ -75,14 +77,15 @@ extension Hub {
             try? await channel.send(.message(.pairReject))
             return channel.close()
         }
-        meeting = Snapshot.Meeting(device: hello.deviceName, stage: .connecting)
+        meeting = Snapshot.Meeting(
+            name: Partner(hello).name, device: hello.deviceName, stage: .connecting)
         meetingTask = Task { await talk(over: channel, hello, asks: false) }
     }
 
     private func talk(over channel: Channel, _ hello: Hello, asks: Bool) async {
         guard hello.version == Hello.currentProtocol else {
             channel.close()
-            return endMeeting(with: .outdated, device: hello.deviceName)
+            return endMeeting(with: .outdated, Partner(hello))
         }
         // Nobody compares codes for longer than this.
         let timer = Task {
@@ -94,7 +97,7 @@ extension Hub {
             let name = try await withTaskCancellationHandler {
                 try await Pairing.meet(
                     over: channel, me: identity.id, other: channel.peer, asks: asks, name: configuration.name
-                ) { code in await self.compare(code, device: hello.deviceName) }
+                ) { code in await self.compare(code, Partner(hello)) }
             } onCancel: {
                 channel.close()
             }
@@ -104,23 +107,16 @@ extension Hub {
             if !asks { refused[channel.peer] = .now }
             guard !Task.isCancelled else { return }
             endMeeting(
-                with: error as? Pairing.Failure == .dishonest ? .dishonest : .rejected, device: hello.deviceName)
+                with: error as? Pairing.Failure == .dishonest ? .dishonest : .rejected, Partner(hello))
         }
     }
 
     private func meet(_ name: String, _ channel: Channel, _ hello: Hello) {
-        // One person's two Macs have one name; the Mac's name tells them apart.
-        var name = Hello.clean(name)
-        if name == configuration.name || name.isEmpty { name = hello.deviceName }
-        let taken = Set(people.values.filter { $0.id != channel.peer }.map(\.name))
-        var unique = name
-        var attempt = 1
-        while taken.contains(unique) {
-            attempt += 1
-            unique = "\(name) \(attempt)"
-        }
+        // Someone met again keeps the name they were given here.
+        let alias = people[channel.peer]?.alias
         people[channel.peer] = Person(
-            id: channel.peer, name: unique, device: hello.deviceName, address: nil, added: .now)
+            id: channel.peer, name: Hello.clean(name), alias: alias, device: hello.deviceName, address: nil,
+            added: people[channel.peer]?.added ?? .now)
         savePeople()
         meeting = nil
         meetingTask = nil
@@ -129,12 +125,12 @@ extension Hub {
     }
 
     /// Shows the code and waits for the person.
-    private func compare(_ code: String, device: String) async -> Bool {
+    private func compare(_ code: String, _ partner: Partner) async -> Bool {
         await withTaskCancellationHandler {
             await withCheckedContinuation { answer in
                 guard !Task.isCancelled else { return answer.resume(returning: false) }
                 codeAnswer = answer
-                meeting = Snapshot.Meeting(device: device, stage: .code(code))
+                meeting = Snapshot.Meeting(name: partner.name, device: partner.device, stage: .code(code))
                 changed()
             }
         } onCancel: {
@@ -142,11 +138,26 @@ extension Hub {
         }
     }
 
-    private func endMeeting(with failure: Snapshot.Meeting.Failure, device: String) {
+    private func endMeeting(with failure: Snapshot.Meeting.Failure, _ partner: Partner) {
         confirmCode(false)
-        meeting = Snapshot.Meeting(device: device, stage: .failed(failure))
+        meeting = Snapshot.Meeting(name: partner.name, device: partner.device, stage: .failed(failure))
         meetingTask = nil
         changed()
+    }
+}
+
+/// Who is on the other side while the two do not know each other yet.
+private struct Partner {
+    let name: String
+    let device: String
+
+    init(name: String, device: String) {
+        self.name = name
+        self.device = device
+    }
+
+    init(_ hello: Hello) {
+        self.init(name: hello.personName ?? hello.deviceName, device: hello.deviceName)
     }
 }
 

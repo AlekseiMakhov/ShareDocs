@@ -235,6 +235,96 @@ struct TransferTests {
         try await anna.wait("person") { $0.people.first?.presence == .online }
     }
 
+    /// Boris has a file from Anna in the folder "Anna".
+    private func pairWithAFile() async throws -> (anna: Mac, boris: Mac) {
+        let (anna, boris) = try await pair()
+        try await anna.hub.send([anna.file("a.txt", Data("a".utf8))], to: boris.id)
+        try await boris.answer(true)
+        try await boris.wait("file") { $0.history.count == 1 }
+        return (anna, boris)
+    }
+
+    @Test func aNewNameReachesThoseWhoKnowMe() async throws {
+        let (anna, boris) = try await pairWithAFile()
+        await anna.hub.introduce(as: "Anna Work")
+        let snapshot = try await boris.wait("new name") { $0.people.first?.name == "Anna Work" }
+        // The files stay together, and the list of recent transfers still finds them.
+        #expect(boris.received == ["Anna Work", "Anna Work/a.txt"])
+        #expect(snapshot.history.first?.person == "Anna Work")
+        let place = try #require(snapshot.history.first?.places.first)
+        #expect(FileManager.default.fileExists(atPath: place.path))
+
+        // Who was away learns the name at the next connection.
+        await boris.stop()
+        try await anna.wait("absence") { $0.people.first?.presence == .offline }
+        await anna.hub.introduce(as: "Annie")
+        try await boris.restart()
+        try await boris.wait("newer name") { $0.people.first?.name == "Annie" }
+        #expect(boris.received == ["Annie", "Annie/a.txt"])
+    }
+
+    @Test func aNameGivenHereStaysHere() async throws {
+        let (anna, boris) = try await pairWithAFile()
+        await boris.hub.rename(anna.id, to: "Sister")
+        #expect(await boris.hub.snapshot.people.first?.name == "Sister")
+        #expect(await boris.hub.snapshot.people.first?.ownName == "Anna")
+        #expect(boris.received == ["Sister", "Sister/a.txt"])
+
+        await anna.hub.introduce(as: "Annie")
+        try await boris.wait("own name") { $0.people.first?.ownName == "Annie" }
+        await boris.stop()
+        try await boris.restart()
+        #expect(await boris.hub.snapshot.people.first?.name == "Sister")
+        #expect(await anna.hub.snapshot.people.first?.name == "Boris")
+
+        await boris.hub.rename(anna.id, to: " ")
+        #expect(await boris.hub.snapshot.people.first?.name == "Annie")
+        #expect(await boris.hub.snapshot.people.first?.ownName == nil)
+        #expect(boris.received == ["Annie", "Annie/a.txt"])
+    }
+
+    @Test func aFolderOfSomeoneElseIsNotTakenOver() async throws {
+        let (anna, boris) = try await pairWithAFile()
+        let other = boris.folder.appending(path: "Clara")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        try Data("mine".utf8).write(to: other.appending(path: "b.txt"))
+        await boris.hub.rename(anna.id, to: "Clara")
+        #expect(boris.received == ["Anna", "Anna/a.txt", "Clara", "Clara/b.txt"])
+        // Only the case differs: that is the same folder.
+        await boris.hub.rename(anna.id, to: "")
+        await boris.hub.rename(anna.id, to: "ANNA")
+        #expect(boris.received == ["ANNA", "ANNA/a.txt", "Clara", "Clara/b.txt"])
+    }
+
+    @Test func twoMacsOfOnePersonAreToldApart() async throws {
+        let one = try await Mac("Anna")
+        let two = try await Mac("Anna", device: "MacBook Pro")
+        try await one.meet(two)
+        #expect(await one.hub.snapshot.people.first?.name == "MacBook Pro")
+        await two.hub.introduce(as: "Anna Home")
+        try await one.wait("name") { $0.people.first?.name == "Anna Home" }
+    }
+
+    /// Version 0.1.0 sends no name and ends the connection at a message it does not know.
+    @Test func theFirstVersionIsNotDisturbed() async throws {
+        let (anna, boris) = try await pair()
+        await boris.stop()
+        try await anna.wait("absence") { $0.people.first?.presence == .offline }
+        let channel = try await Channel.open(to: anna.address.endpoint, as: boris.identity, expecting: anna.id)
+        try await channel.send(.message(.hello(Hello(purpose: .share, session: UUID(), device: "Old Mac", port: nil))))
+        guard case .message(.hello) = try await channel.next(), case .message(.standing) = try await channel.next()
+        else { return #expect(Bool(false)) }
+        #expect(await anna.hub.snapshot.people.first?.name == "Boris")
+
+        await anna.hub.introduce(as: "Annie")
+        try await anna.hub.send([anna.file("a.txt", Data("a".utf8))], to: boris.id)
+        // The offer is the next thing said, with nothing about the name before it.
+        guard case .message(.offer) = try await channel.next() else {
+            Issue.record("something else came before the offer")
+            return
+        }
+    }
+
     @Test func aDishonestPersonGetsNeitherFilesNorPlaces() async throws {
         let (anna, boris) = try await pair()
         try await anna.hub.send([anna.file("secret.txt", Data("secret".utf8))], to: boris.id)
