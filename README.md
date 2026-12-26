@@ -4,6 +4,8 @@
 
 <p align="center">Send files to other Macs in your local network.<br>Like AirDrop, but the Macs may be in different rooms, on different floors, on Wi-Fi or on cable.</p>
 
+<p align="center"><b><a href="https://github.com/AlekseiMakhov/ShareDocs/releases/latest">Download for macOS</a></b></p>
+
 <p align="center"><img src="docs/images/transfer.png" width="708" alt="Two panels: a request to accept files from Anna, and the same files being downloaded"></p>
 
 ShareDocs lives in the menu bar. There is no cloud, no server and no account: files go straight from one Mac to the other.
@@ -17,6 +19,12 @@ ShareDocs lives in the menu bar. There is no cloud, no server and no account: fi
 <p align="center"><img src="docs/images/finder-menu.png" width="330" alt="Send to ShareDocs in the menu of a file in Finder"></p>
 
 If the other Mac is off, the request waits until it is back. If the connection breaks in the middle of a large file, the download goes on from the same byte, even after a restart of the app.
+
+## Install
+
+1. Download the disk image from the [latest release](https://github.com/AlekseiMakhov/ShareDocs/releases/latest). It is signed and notarized by Apple.
+2. Open it and drag ShareDocs to Applications.
+3. Open ShareDocs from Applications, not from the disk image.
 
 ## First start
 
