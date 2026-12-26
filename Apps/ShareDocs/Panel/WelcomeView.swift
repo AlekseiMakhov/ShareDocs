@@ -82,31 +82,6 @@ struct WelcomeView: View {
     }
 }
 
-/// Shown instead of everything else when the app runs from its disk image.
-struct MisplacedView: View {
-    var body: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "arrow.right.to.line.square")
-                .font(.system(size: 34))
-                .foregroundStyle(.tertiary)
-            Text("Move ShareDocs to Applications")
-                .font(.headline)
-            Text("Quit it, drag it to the Applications folder and open it there.")
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 14)
-        Divider()
-        HStack {
-            Spacer()
-            Button("Quit") { NSApp.terminate(nil) }
-                .buttonStyle(.borderedProminent)
-        }
-    }
-}
-
 private struct Step<Action: View>: View {
     let symbol: String
     let title: LocalizedStringKey

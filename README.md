@@ -23,8 +23,9 @@ If the other Mac is off, the request waits until it is back. If the connection b
 ## Install
 
 1. Download the disk image from the [latest release](https://github.com/AlekseiMakhov/ShareDocs/releases/latest). It is signed and notarized by Apple.
-2. Open it and drag ShareDocs to Applications.
-3. Open ShareDocs from Applications, not from the disk image.
+2. Open it and double-click ShareDocs. It offers to move itself to Applications and opens from there right away. An older version is updated the same way; people and settings stay.
+
+Dragging the app to Applications works too, but then you have to open it yourself.
 
 ## First start
 

@@ -32,7 +32,6 @@ final class AppModel {
     /// The first start: the person is told what the app needs before the system asks.
     private(set) var isSettingUp = false
     private(set) var isNetworkStarted = false
-    let isMisplaced = AppLocation.isTemporary
     let login = LoginItem()
     let notifications = Notifications()
 
@@ -80,7 +79,7 @@ final class AppModel {
             }
         #endif
         isSettingUp = !UserDefaults.standard.bool(forKey: Self.setUpKey) && !isUnattended
-        if isMisplaced || isSettingUp {
+        if isSettingUp {
             Task {
                 // The icon needs a moment to find its place in the menu bar.
                 try await Task.sleep(for: .milliseconds(500))
@@ -89,7 +88,6 @@ final class AppModel {
         } else {
             startNetwork()
         }
-        guard !isMisplaced else { return }
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -104,7 +102,7 @@ final class AppModel {
 
     /// Opens the app to the network. The first time, the system asks for the permission here.
     func startNetwork() {
-        guard !isNetworkStarted, !isMisplaced else { return }
+        guard !isNetworkStarted else { return }
         isNetworkStarted = true
         do {
             let hub = try Hub(
@@ -150,7 +148,7 @@ final class AppModel {
         guard !items.isEmpty else { return }
         guard isReady else {
             early.append((items, person))
-            if isSettingUp || isMisplaced { needsAttention() }
+            if isSettingUp { needsAttention() }
             return
         }
         problem = nil

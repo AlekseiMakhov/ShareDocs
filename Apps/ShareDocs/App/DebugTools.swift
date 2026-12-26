@@ -14,6 +14,7 @@
     /// - `SD_AUTO`: seconds after which codes are confirmed and files accepted.
     /// - `SD_SEND`: a file to send as soon as someone is online.
     /// - `SD_HIDDEN`: behaves as if the icon did not fit into the menu bar.
+    /// - `SD_APPLICATIONS`: a folder to install into from a disk image, without a question.
     /// - `SD_DEMO`: shows invented data instead of working; see `demo`.
     /// - `SD_SHOT`: writes a picture of the panel with that data to a file and quits: the pictures of the README.
     @MainActor
@@ -25,6 +26,7 @@
         static let name = environment["SD_NAME"] ?? (isDemo ? "Clara" : nil)
         static let shot = environment["SD_SHOT"].map { URL(filePath: $0) }
         static let isDemo = environment["SD_DEMO"] != nil
+        static let applications = environment["SD_APPLICATIONS"].map { URL(filePath: $0, directoryHint: .isDirectory) }
         static let showsWelcome = environment["SD_DEMO"] == "welcome"
         static let renames = environment["SD_DEMO"] == "name"
         static let hidesIcon = environment["SD_HIDDEN"] != nil

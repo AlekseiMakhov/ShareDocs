@@ -9,10 +9,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: StatusItemController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        guard !Installer.isNeeded else {
+            Task { await Installer.offer() }
+            return
+        }
         statusItem = StatusItemController(model: model)
         NSApp.servicesProvider = self
         NSUpdateDynamicServices()
         model.launch()
+        if CommandLine.arguments.contains(Installer.installedArgument) {
+            Task {
+                // The icon needs a moment to find its place in the menu bar.
+                try await Task.sleep(for: .milliseconds(700))
+                statusItem?.showPanel()
+            }
+        }
     }
 
     /// Opening the app again from Finder or Spotlight shows the panel: there is no window to show.

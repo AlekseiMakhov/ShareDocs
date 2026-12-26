@@ -10,9 +10,7 @@ struct PanelView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if model.isMisplaced {
-                MisplacedView()
-            } else if model.isSettingUp {
+            if model.isSettingUp {
                 WelcomeView()
             } else if let meeting = model.state.meeting {
                 MeetingView(meeting: meeting)
