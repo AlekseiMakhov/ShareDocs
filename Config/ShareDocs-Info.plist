@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Keys Xcode cannot generate; the rest come from INFOPLIST_KEY_* build settings. -->
+	<key>NSServices</key>
+	<array>
+		<dict>
+			<key>NSMessage</key>
+			<string>sendToShareDocs</string>
+			<key>NSPortName</key>
+			<string>$(APP_NAME)</string>
+			<key>NSMenuItem</key>
+			<dict>
+				<key>default</key>
+				<string>Send to $(APP_NAME)</string>
+			</dict>
+			<!-- Without a context the system leaves a new service switched off. -->
+			<key>NSRequiredContext</key>
+			<dict>
+				<key>NSApplicationIdentifier</key>
+				<string>com.apple.finder</string>
+			</dict>
+			<key>NSSendFileTypes</key>
+			<array>
+				<string>public.item</string>
+			</array>
+		</dict>
+	</array>
+	<!-- What the app looks for and announces in the local network. -->
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_sharedocs._tcp</string>
+	</array>
+	<key>SDGroup</key>
+	<string>$(SHARE_GROUP)</string>
+	<key>SDFolderName</key>
+	<string>$(APP_NAME)</string>
+</dict>
+</plist>

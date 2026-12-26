@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.FinderSync</string>
+		<key>NSExtensionPrincipalClass</key>
+		<string>$(PRODUCT_MODULE_NAME).FinderSync</string>
+	</dict>
+	<key>SDGroup</key>
+	<string>$(SHARE_GROUP)</string>
+	<key>SDAppIdentifier</key>
+	<string>$(APP_IDENTIFIER)</string>
+	<key>SDAppName</key>
+	<string>$(APP_NAME)</string>
+</dict>
+</plist>

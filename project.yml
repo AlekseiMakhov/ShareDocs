@@ -1,0 +1,103 @@
+name: ShareDocs
+
+options:
+  bundleIdPrefix: inco
+  deploymentTarget:
+    macOS: "14.0" # other people install it, and their Macs may be older than ours
+  developmentLanguage: en
+  createIntermediateGroups: true
+
+settings:
+  base:
+    DEVELOPMENT_TEAM: 6S43T3N4UL
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    ENABLE_HARDENED_RUNTIME: YES
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEAD_CODE_STRIPPING: YES
+    # The name in the menu bar, in Finder's menu and of the folder in the home folder.
+    APP_NAME: ShareDocs
+    APP_IDENTIFIER: inco.sharedocs.app
+    # With the team's prefix the group needs no profile and no registration.
+    SHARE_GROUP: 6S43T3N4UL.inco.sharedocs
+  configs:
+    Debug:
+      # A separate identity keeps the dev build apart from the installed copy: both can run at once.
+      APP_NAME: ShareDocs Debug
+      APP_IDENTIFIER: inco.sharedocs.app.debug
+      SHARE_GROUP: 6S43T3N4UL.inco.sharedocs.debug
+
+packages:
+  ShareKit:
+    path: Packages/ShareKit
+
+fileGroups:
+  - README.md
+  - Makefile
+  - project.yml
+  - docs
+  - Config
+
+targets:
+  ShareDocs:
+    type: application
+    platform: macOS
+    sources:
+      - path: Apps/ShareDocs
+    settings:
+      base:
+        PRODUCT_NAME: $(APP_NAME)
+        PRODUCT_MODULE_NAME: ShareDocs
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_IDENTIFIER)
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Config/ShareDocs-Info.plist # the Finder service and Bonjour; merged with the generated keys
+        INFOPLIST_KEY_CFBundleDisplayName: $(APP_NAME)
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
+        INFOPLIST_KEY_LSUIElement: YES # menu bar only, no Dock icon
+        INFOPLIST_KEY_NSDesktopFolderUsageDescription: To send the files you choose on the desktop.
+        INFOPLIST_KEY_NSDocumentsFolderUsageDescription: To send the files you choose in Documents.
+        INFOPLIST_KEY_NSDownloadsFolderUsageDescription: To send the files you choose in Downloads.
+        INFOPLIST_KEY_NSRemovableVolumesUsageDescription: To send the files you choose on an external disk.
+        INFOPLIST_KEY_NSNetworkVolumesUsageDescription: To send the files you choose on a network disk.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: To find other Macs with ShareDocs and exchange files with them.
+        ENABLE_APP_SANDBOX: NO
+        CODE_SIGN_ENTITLEMENTS: Config/ShareDocs.entitlements
+    dependencies:
+      - package: ShareKit
+        product: ShareCore
+      - package: ShareKit
+        product: ShareTransfer
+      - target: FinderExtension
+        embed: true
+        codeSign: true
+
+  # "Send to ShareDocs" in Finder's own menu. Sandboxed, as the system demands of every Finder extension: it only
+  # passes the chosen paths to the app.
+  FinderExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: Apps/FinderExtension
+    settings:
+      base:
+        PRODUCT_NAME: FinderExtension
+        PRODUCT_BUNDLE_IDENTIFIER: $(APP_IDENTIFIER).finder
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Config/FinderExtension-Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: $(APP_NAME)
+        ENABLE_APP_SANDBOX: YES
+        CODE_SIGN_ENTITLEMENTS: Config/FinderExtension.entitlements
+        SKIP_INSTALL: YES
+    dependencies:
+      - package: ShareKit
+        product: ShareCore
+      - sdk: FinderSync.framework
+
+schemes:
+  ShareDocs:
+    build:
+      targets:
+        ShareDocs: all
+    run:
+      config: Debug
